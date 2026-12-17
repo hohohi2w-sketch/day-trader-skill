@@ -1,0 +1,120 @@
+// @northscript language 2
+study(title="Claude Sen-Zone", overlay=true)
+
+// --- Zone, wie im Video: ein Kauf-Level mit fester Invalidierung ---
+zoneSource = input("Manuell", "Quelle der Sen-Zone", options=["Manuell", "VAL Vortag", "Tief Vortag", "Overnight-Tief"], group="Sen-Zone")
+manualZone = input(0.0, "Sen-Zone Preis (manuell, von Claude)", type="number", group="Sen-Zone", tooltip="0 = automatisch: VAL des Vortags")
+invalPts = input(25.0, "Invalidiert, wenn mehr als X Punkte darunter", type="number", min=1, group="Sen-Zone")
+targetPts = input(50.0, "Ziel in Punkten (LOD bestätigt)", type="number", min=1, group="Sen-Zone")
+
+// --- Dealer-Levels (aus Optionsdaten, von Hand / von Claude eingetragen; 0 = aus) ---
+gammaFlip = input(0.0, "Gamma Flip", type="number", group="Dealer-Levels")
+putWall = input(0.0, "Put Wall", type="number", group="Dealer-Levels")
+callWall = input(0.0, "Call Wall", type="number", group="Dealer-Levels")
+showProfile = input(true, "VAH / VAL / POC Vortag zeigen", type="bool", group="Dealer-Levels")
+
+orange = "#D97757"
+rth = "0930-1600:23456"
+tz = "America/New_York"
+
+inRth = session(rth, tz)
+newDay = inRth && isNewSession("09:30", tz)
+
+prevVal = sessionProfile("val", "previous", rth, tz, 70)
+prevVah = sessionProfile("vah", "previous", rth, tz, 70)
+prevPoc = sessionProfile("poc", "previous", rth, tz, 70)
+prevLow = previousSession("low", rth, tz)
+
+// Overnight-Tief: 18:00 bis 09:30 New York
+inOn = session("1800-0930:23456", tz) || session("1800-0930:1", tz)
+onStart = inOn && isNewSession("18:00", tz)
+var onLow = na
+var onLowFinal = na
+if onStart {
+    onLow := low
+} else if inOn {
+    onLow := na(onLow) ? low : min(onLow, low)
+}
+if newDay {
+    onLowFinal := onLow
+}
+
+autoZone = zoneSource == "VAL Vortag" ? prevVal : zoneSource == "Tief Vortag" ? prevLow : zoneSource == "Overnight-Tief" ? onLowFinal : prevVal
+zonePrice = manualZone > 0 ? manualZone : autoZone
+
+// --- Tageszustand ---
+var startBar = 0
+var touched = false
+var touchBar = 0
+var invalidated = false
+var caught = false
+var dayLow = na
+var runHigh = na
+var dayZone = na
+
+if newDay {
+    startBar := bar_index
+    touched := false
+    invalidated := false
+    caught := false
+    dayLow := low
+    runHigh := na
+    dayZone := zonePrice
+} else if inRth {
+    dayLow := na(dayLow) ? low : min(dayLow, low)
+}
+
+touchNow = inRth && !touched && !na(dayZone) && low <= dayZone && bar_index > startBar
+if touchNow {
+    touched := true
+    touchBar := bar_index
+    runHigh := high
+    marker(dayZone, "Claude Long", shape="labelup", color=orange, textColor="#1F1F1F", subtitle=str.tostring(dayZone))
+}
+
+if touched && !touchNow && inRth {
+    runHigh := max(runHigh, high)
+}
+
+invalNow = touched && !invalidated && !caught && inRth && low < dayZone - invalPts
+if invalNow {
+    invalidated := true
+    marker(dayZone - invalPts, "invalidiert", shape="labeldown", color="#EF4444", textColor="#FFFFFF")
+}
+
+caughtNow = touched && !invalidated && !caught && inRth && runHigh - dayZone >= targetPts
+if caughtNow {
+    caught := true
+    marker(dayLow, "LOD erwischt ✓", shape="labelup", color="#22C55E", textColor="#FFFFFF", barIndex=touchBar)
+}
+
+// --- Zeichnungen ---
+if !na(dayZone) {
+    line(startBar, bar_index, dayZone, dayZone, color=orange, width=2, title="Sen-Zone", id="sen-line")
+    line(startBar, bar_index, dayZone - invalPts, dayZone - invalPts, color=orange, style="dotted", opacity=60, title="Invalidierung", id="inval-line")
+    text(dayZone, " ▚▞ sen-zone ", barIndex=startBar, color=orange, fontWeight=700, placement="above", id="sen-name")
+    text(dayZone - invalPts, "invalidated if it digs more than " + str.tostring(invalPts) + " pt", barIndex=startBar, color=orange, placement="above", id="sen-note")
+    priceTag(dayZone, "SEN " + str.tostring(dayZone), color=orange, id="sen-tag")
+}
+
+if touched && !invalidated {
+    zone(touchBar, bar_index, runHigh, dayZone, "", color="#6E8FD8", opacity=22, id="sen-run")
+}
+
+level(gammaFlip > 0 ? gammaFlip : na, "Gamma Flip", color="#F59E0B", style="solid")
+level(putWall > 0 ? putWall : na, "Put Wall", color="#EF4444", style="dashed")
+level(callWall > 0 ? callWall : na, "Call Wall", color="#22C55E", style="dashed")
+plot(showProfile ? prevVah : na, "VAH Vortag", color="#60A5FA")
+plot(showProfile ? prevVal : na, "VAL Vortag", color="#60A5FA")
+plot(showProfile ? prevPoc : na, "POC Vortag", color="#A78BFA")
+
+alertcondition(touchNow, "Sen-Zone berührt", "Kurs ist an der Sen-Zone: Claude Long")
+alertcondition(invalNow, "Sen-Zone invalidiert", "Mehr als X Punkte unter die Sen-Zone gegraben")
+
+stats = map()
+mapSet(stats, "Sen-Zone", dayZone)
+mapSet(stats, "Invalidierung", dayZone - invalPts)
+mapSet(stats, "Status", invalidated ? "invalidiert" : caught ? "LOD erwischt" : touched ? "im Trade" : "wartet")
+if isLastBar() {
+    table(stats, "Claude Sen-Zone", position="top-right")
+}

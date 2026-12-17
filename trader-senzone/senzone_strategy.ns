@@ -1,0 +1,34 @@
+// @northscript language 2
+strategy(title="Claude Sen-Zone Long", overlay=true, version="1", timeMode="exchange")
+
+// Wie im Video: Limit-Kauf direkt an der Sen-Zone, Stop X Punkte darunter
+// ("invalidated if it digs more than 25 pt"), ein Versuch pro Tag. Nur Demo/Paper.
+zoneSource = input("Manuell", "Quelle der Sen-Zone", options=["Manuell", "VAL Vortag", "Tief Vortag"], group="Sen-Zone")
+manualZone = input(0.0, "Sen-Zone Preis (manuell, von Claude)", type="number", group="Sen-Zone", tooltip="0 = automatisch: VAL des Vortags")
+invalPts = input(25.0, "Stop: invalidiert nach X Punkten", type="number", min=1, group="Sen-Zone")
+targetPts = input(50.0, "Ziel in Punkten", type="number", min=1, group="Sen-Zone")
+qty = input(1, "Kontrakte", type="int", min=1, group="Risiko")
+fromTime = input("09:35", "Einstiege ab (New York)", type="text", group="Zeit")
+toTime = input("15:30", "Einstiege bis (New York)", type="text", group="Zeit")
+
+rth = "0930-1600:23456"
+tz = "America/New_York"
+
+prevVal = sessionProfile("val", "previous", rth, tz, 70)
+prevLow = previousSession("low", rth, tz)
+autoZone = zoneSource == "Tief Vortag" ? prevLow : prevVal
+zonePrice = manualZone > 0 ? manualZone : autoZone
+
+positionSize(contracts=qty)
+stopLoss("points", value=invalPts)
+takeProfit("points", value=targetPts)
+maxTradesPerDay(count=1)
+
+inWindow = timeWindow(fromTime, toTime, tz)
+armed = inWindow && !na(zonePrice) && close > zonePrice && strategy.position_size == 0
+longEntry(armed, orderType="limit", price=zonePrice, qty=qty, id="SEN")
+exitPosition(timeWindow("15:55", "16:00", tz))
+
+plot(zonePrice, "Sen-Zone", color="#D97757", linewidth=2)
+plot(zonePrice - invalPts, "Invalidierung", color="#EF4444")
+plot(zonePrice + targetPts, "Ziel", color="#22C55E")

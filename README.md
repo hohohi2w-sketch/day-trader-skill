@@ -72,6 +72,7 @@ or in the `SEC_USER_AGENT` environment variable.
 | `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
 | `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
 | `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
+| `/trader-senzone` | Sen-Zone | Claude sets one buy level for the day with a fixed invalidation ("invalidated if it digs more than 25 pt") and draws it on your Northtrader chart, plus a paper strategy for it. |
 
 ## How to use it
 
